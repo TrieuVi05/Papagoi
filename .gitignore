@@ -1,0 +1,15 @@
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+build/
+dist/
+*.spec
+.pytest_cache/
+.coverage
+*.db
+*.db-shm
+*.db-wal
+.env
+models/*
+!models/README.md
