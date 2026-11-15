@@ -1,15 +1,21 @@
 from __future__ import annotations
 
-from PyQt6.QtCore import QRect, Qt, pyqtSignal
+from PyQt6.QtCore import QEvent, QRect, Qt, QTimer, pyqtSignal
 from PyQt6.QtGui import QColor, QGuiApplication, QPainter, QPen
 from PyQt6.QtWidgets import (
     QDialog,
     QFrame,
+    QGraphicsDropShadowEffect,
+    QHBoxLayout,
     QLabel,
+    QPushButton,
+    QSlider,
     QTextBrowser,
     QVBoxLayout,
     QWidget,
 )
+
+from papagoi.ui.theme import CARD_STYLESHEET
 
 
 class RegionSelector(QDialog):
@@ -81,7 +87,8 @@ class RegionSelector(QDialog):
             return
         super().keyPressEvent(event)
 
-    def paintEvent(self, _event) -> None:
+    def paintEvent(self, event) -> None:
+        super().paintEvent(event)
         painter = QPainter(self)
         painter.fillRect(self.rect(), QColor(0, 0, 0, 65))
         painter.setPen(QColor(255, 255, 255, 230))
@@ -102,62 +109,103 @@ class RegionSelector(QDialog):
         return QRect(self._start, self._current).normalized()
 
 
-class DragHandle(QLabel):
-    def __init__(self, parent: QWidget):
-        super().__init__("Papagoi — kéo thanh này để di chuyển", parent)
-        self._drag_offset = None
-        self.setStyleSheet("color: #b7c1d1; font-weight: bold;")
-
-    def mousePressEvent(self, event) -> None:
-        if event.button() == Qt.MouseButton.LeftButton:
-            self._drag_offset = (
-                event.globalPosition().toPoint() - self.window().frameGeometry().topLeft()
-            )
-
-    def mouseMoveEvent(self, event) -> None:
-        if self._drag_offset is not None and event.buttons() & Qt.MouseButton.LeftButton:
-            self.window().move(event.globalPosition().toPoint() - self._drag_offset)
-
-    def mouseReleaseEvent(self, event) -> None:
-        if event.button() == Qt.MouseButton.LeftButton:
-            self._drag_offset = None
-
-
 class TranslationOverlay(QWidget):
     save_requested = pyqtSignal(str)
+    close_requested = pyqtSignal()
+    opacity_changed = pyqtSignal(float)
+    preferences_changed = pyqtSignal(dict)
 
-    def __init__(self):
+    def __init__(self, config: dict | None = None):
         super().__init__()
+        config = config or {}
         self.setWindowTitle("Papagoi — Bản dịch")
         self.setWindowFlags(
             Qt.WindowType.Tool
+            | Qt.WindowType.FramelessWindowHint
             | Qt.WindowType.WindowStaysOnTopHint
-            | Qt.WindowType.Window
         )
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
-        self.setMinimumSize(360, 150)
-        self.resize(500, 220)
-        self.setWindowOpacity(0.9)
+        self.setMinimumSize(360, 132)
+        self.resize(460, 190)
+        self._background_opacity = float(config.get("overlay_opacity", 0.88))
+        self._font_size = int(config.get("overlay_font_size", 18))
+        self._pinned = bool(config.get("overlay_pinned", True))
+        self._show_source = bool(config.get("overlay_show_source", True))
+        self._text_shadow = bool(config.get("overlay_text_shadow", False))
+        self._drag_position = None
         screen = QGuiApplication.primaryScreen()
         if screen is not None:
             area = screen.availableGeometry()
             self.move(area.right() - self.width() - 24, area.top() + 24)
         self._source_text = ""
 
-        frame = QFrame(self)
-        frame.setStyleSheet(
-            "QFrame { background: rgba(25, 28, 35, 225); border-radius: 10px; }"
-            "QLabel { color: #b7c1d1; }"
-            "QTextBrowser { color: white; background: transparent; border: 0; }"
-        )
-        layout = QVBoxLayout(frame)
-        layout.addWidget(DragHandle(frame))
-        layout.addWidget(QLabel("Văn bản nguồn"))
+        self.card = QFrame(self)
+        self.card.setObjectName("GlassCard")
+        self.card.setStyleSheet(CARD_STYLESHEET % self._opacity_alpha())
+        self.card.setMouseTracking(True)
+
+        self.top_bar = QWidget(self.card)
+        self.top_bar.setObjectName("OverlayToolbar")
+        toolbar = QVBoxLayout(self.top_bar)
+        toolbar.setContentsMargins(0, 0, 0, 4)
+        toolbar.setSpacing(6)
+
+        toolbar_header = QFrame()
+        toolbar_header.setObjectName("OverlayToolbarHeader")
+        header_layout = QVBoxLayout(toolbar_header)
+        header_layout.setContentsMargins(0, 0, 0, 0)
+        header_layout.setSpacing(6)
+        self.pin_button = self._icon_button("⌖", "Luôn nổi", checkable=True)
+        self.pin_button.setChecked(self._pinned)
+        self.pin_button.toggled.connect(self._set_pinned)
+        self.opacity_slider = QSlider(Qt.Orientation.Horizontal)
+        self.opacity_slider.setRange(50, 100)
+        self.opacity_slider.setFixedWidth(74)
+        self.opacity_slider.setValue(round(self._background_opacity * 100))
+        self.opacity_slider.setToolTip("Độ đậm nền overlay")
+        self.opacity_slider.valueChanged.connect(self._set_opacity)
+        self.source_button = self._icon_button("SRC", "Hiện/ẩn văn bản nguồn")
+        self.source_button.setCheckable(True)
+        self.source_button.setChecked(self._show_source)
+        self.source_button.toggled.connect(self._toggle_source)
+        self.smaller_button = self._icon_button("A−", "Giảm cỡ chữ")
+        self.smaller_button.clicked.connect(lambda: self._change_font_size(-1))
+        self.larger_button = self._icon_button("A+", "Tăng cỡ chữ")
+        self.larger_button.clicked.connect(lambda: self._change_font_size(1))
+        self.shadow_button = self._icon_button("◐", "Tương phản chữ")
+        self.shadow_button.setCheckable(True)
+        self.shadow_button.setChecked(self._text_shadow)
+        self.shadow_button.toggled.connect(self._toggle_shadow)
+        self.close_button = self._icon_button("×", "Ẩn overlay")
+        self.close_button.clicked.connect(lambda: self.close_requested.emit())
+
+        control_row = QHBoxLayout()
+        control_row.setContentsMargins(0, 0, 0, 0)
+        control_row.setSpacing(5)
+        control_row.addWidget(self.pin_button)
+        control_row.addWidget(self.opacity_slider)
+        control_row.addStretch(1)
+        control_row.addWidget(self.source_button)
+        control_row.addWidget(self.smaller_button)
+        control_row.addWidget(self.larger_button)
+        control_row.addWidget(self.shadow_button)
+        control_row.addWidget(self.close_button)
+        header_layout.addLayout(control_row)
+        toolbar.addWidget(toolbar_header)
+        self.top_bar.hide()
+
+        self.source_label = QLabel("VĂN BẢN NGUỒN")
+        self.source_label.setObjectName("SectionLabel")
         self.source_view = QTextBrowser()
+        self.source_view.setObjectName("SourceText")
         self.source_view.setReadOnly(True)
-        self.source_view.setMaximumHeight(76)
-        self.source_view.setPlaceholderText(
-            "Chọn từ/cụm từ rồi nhấp chuột phải để lưu"
+        self.source_view.setMaximumHeight(64)
+        self.source_view.setVerticalScrollBarPolicy(
+            Qt.ScrollBarPolicy.ScrollBarAsNeeded
+        )
+        self.source_view.setPlaceholderText("Chọn từ/cụm từ rồi nhấp chuột phải để lưu")
+        self.source_view.setToolTip(
+            "Chọn văn bản để lưu; giữ Alt rồi kéo để di chuyển overlay"
         )
         self.source_view.setContextMenuPolicy(
             Qt.ContextMenuPolicy.CustomContextMenu
@@ -165,25 +213,157 @@ class TranslationOverlay(QWidget):
         self.source_view.customContextMenuRequested.connect(
             lambda position: self._show_text_menu(self.source_view, position)
         )
-        self.translation_view = QTextBrowser()
+        self.translation_label = QLabel("BẢN DỊCH")
+        self.translation_label.setObjectName("SectionLabel")
+        self.translation_view = QTextBrowser(self.card)
+        self.translation_view.setObjectName("TranslationText")
         self.translation_view.setReadOnly(True)
-        layout.addWidget(self.source_view)
-        layout.addWidget(QLabel("Bản dịch"))
-        layout.addWidget(self.translation_view, 1)
+        self.translation_view.setToolTip(
+            "Giữ Alt rồi kéo để di chuyển overlay"
+        )
+        self.translation_view.setFrameShape(QFrame.Shape.NoFrame)
+        self.translation_view.setStyleSheet(
+            "QTextBrowser { color: #E0F2FE; background: transparent; border: 0; }"
+        )
+        self._shadow_effect = QGraphicsDropShadowEffect(self.translation_view)
+        self._shadow_effect.setBlurRadius(7)
+        self._shadow_effect.setOffset(0, 1)
+        self._shadow_effect.setColor(QColor(0, 0, 0, 220))
+        self.translation_view.setGraphicsEffect(self._shadow_effect)
+        self._apply_text_shadow()
+        self._apply_font_size()
+
+        self.card_layout = QVBoxLayout(self.card)
+        self.card_layout.setContentsMargins(14, 10, 14, 12)
+        self.card_layout.setSpacing(6)
+        self.card_layout.addWidget(self.top_bar)
+        self.card_layout.addWidget(self.source_label)
+        self.card_layout.addWidget(self.source_view)
+        self.card_layout.addWidget(self.translation_label)
+        self.card_layout.addWidget(self.translation_view, 1)
 
         outer_layout = QVBoxLayout(self)
         outer_layout.setContentsMargins(0, 0, 0, 0)
-        outer_layout.addWidget(frame)
+        outer_layout.addWidget(self.card)
+
+        self.hide_toolbar_timer = QTimer(self)
+        self.hide_toolbar_timer.setSingleShot(True)
+        self.hide_toolbar_timer.setInterval(1100)
+        self.hide_toolbar_timer.timeout.connect(self.top_bar.hide)
+        self.installEventFilter(self)
+        self.card.installEventFilter(self)
+        self.source_label.installEventFilter(self)
+        self.translation_label.installEventFilter(self)
+        self.top_bar.installEventFilter(self)
+        self.source_view.installEventFilter(self)
+        self.translation_view.installEventFilter(self)
+        self._set_source_visible(self._show_source)
+        self._set_pinned(self._pinned)
+
+    @staticmethod
+    def _icon_button(text: str, tooltip: str, checkable: bool = False):
+        button = QPushButton(text)
+        button.setObjectName("IconButton")
+        button.setToolTip(tooltip)
+        button.setCheckable(checkable)
+        return button
+
+    def enterEvent(self, event) -> None:
+        super().enterEvent(event)
+        self.hide_toolbar_timer.stop()
+        self.top_bar.show()
+
+    def leaveEvent(self, event) -> None:
+        super().leaveEvent(event)
+        self.hide_toolbar_timer.start()
+
+    def eventFilter(self, watched, event) -> bool:
+        if event.type() == QEvent.Type.MouseButtonPress:
+            drag_surface = watched in (
+                self,
+                self.card,
+                self.source_label,
+                self.translation_label,
+            )
+            text_surface = watched in (self.source_view, self.translation_view)
+            alt_drag = (
+                text_surface
+                and event.modifiers() & Qt.KeyboardModifier.AltModifier
+            )
+            if event.button() == Qt.MouseButton.LeftButton and (drag_surface or alt_drag):
+                self._drag_position = (
+                    event.globalPosition().toPoint() - self.frameGeometry().topLeft()
+                )
+                return True
+        elif event.type() == QEvent.Type.MouseMove and self._drag_position is not None:
+            if event.buttons() & Qt.MouseButton.LeftButton:
+                self.move(event.globalPosition().toPoint() - self._drag_position)
+                return True
+        elif event.type() == QEvent.Type.MouseButtonRelease:
+            self._drag_position = None
+        elif event.type() == QEvent.Type.Enter and watched is self.top_bar:
+            self.hide_toolbar_timer.stop()
+            self.top_bar.show()
+        elif event.type() == QEvent.Type.Leave and watched is self.top_bar:
+            self.hide_toolbar_timer.start()
+        return super().eventFilter(watched, event)
 
     def set_translation(self, source: str, translated: str) -> None:
         self._source_text = source
-        self.source_view.setPlainText(source)
-        self.translation_view.setPlainText(translated)
+        if self.source_view.toPlainText() != source:
+            self.source_view.setPlainText(source)
+        if self.translation_view.toPlainText() != translated:
+            self.translation_view.setPlainText(translated)
         self.show()
         self.raise_()
 
     def set_opacity(self, opacity: float) -> None:
-        self.setWindowOpacity(max(0.25, min(1.0, opacity)))
+        self.opacity_slider.setValue(round(max(0.5, min(1.0, opacity)) * 100))
+
+    def _opacity_alpha(self) -> int:
+        return round(max(0.5, min(1.0, self._background_opacity)) * 255)
+
+    def _set_opacity(self, value: int) -> None:
+        self._background_opacity = value / 100
+        self.card.setStyleSheet(CARD_STYLESHEET % self._opacity_alpha())
+        self.opacity_changed.emit(self._background_opacity)
+        self.preferences_changed.emit({"overlay_opacity": self._background_opacity})
+
+    def _set_pinned(self, pinned: bool) -> None:
+        was_visible = self.isVisible()
+        self._pinned = pinned
+        self.setWindowFlag(Qt.WindowType.WindowStaysOnTopHint, pinned)
+        if was_visible:
+            self.show()
+            self.raise_()
+        self.preferences_changed.emit({"overlay_pinned": pinned})
+
+    def _toggle_source(self, visible: bool) -> None:
+        self._show_source = visible
+        self._set_source_visible(visible)
+        self.preferences_changed.emit({"overlay_show_source": visible})
+
+    def _set_source_visible(self, visible: bool) -> None:
+        self.source_label.setVisible(visible)
+        self.source_view.setVisible(visible)
+
+    def _change_font_size(self, delta: int) -> None:
+        self._font_size = max(12, min(32, self._font_size + delta))
+        self._apply_font_size()
+        self.preferences_changed.emit({"overlay_font_size": self._font_size})
+
+    def _apply_font_size(self) -> None:
+        font = self.translation_view.font()
+        font.setPointSize(self._font_size)
+        self.translation_view.setFont(font)
+
+    def _toggle_shadow(self, enabled: bool) -> None:
+        self._text_shadow = enabled
+        self._apply_text_shadow()
+        self.preferences_changed.emit({"overlay_text_shadow": enabled})
+
+    def _apply_text_shadow(self) -> None:
+        self._shadow_effect.setEnabled(self._text_shadow)
 
     def _show_text_menu(self, text_view: QTextBrowser, position) -> None:
         selected = text_view.textCursor().selectedText().strip()
