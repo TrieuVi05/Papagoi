@@ -2,15 +2,21 @@ from __future__ import annotations
 
 import sys
 
+from PyQt6.QtCore import Qt
 from PyQt6.QtWidgets import QApplication, QMessageBox
 
 from papagoi.ui.control_panel import ControlPanel
+from papagoi.ui.theme import APP_STYLESHEET
 
 
 def main() -> int:
+    QApplication.setHighDpiScaleFactorRoundingPolicy(
+        Qt.HighDpiScaleFactorRoundingPolicy.PassThrough
+    )
     app = QApplication(sys.argv)
     app.setApplicationName("Papagoi")
     app.setOrganizationName("Papagoi")
+    app.setStyleSheet(APP_STYLESHEET)
 
     try:
         window = ControlPanel()

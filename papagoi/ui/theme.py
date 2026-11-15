@@ -1,0 +1,164 @@
+"""Shared dark-glass palette and Qt stylesheet for Papagoi."""
+
+APP_STYLESHEET = """
+QWidget {
+    color: #F4F4F5;
+    font-family: "Segoe UI Variable";
+    font-size: 13px;
+}
+
+QMainWindow, QDialog {
+    background: transparent;
+}
+
+QFrame#GlassCard {
+    background-color: rgba(24, 24, 27, 224);
+    border: 1px solid #3F3F46;
+    border-radius: 12px;
+}
+
+QLabel#BrandTitle {
+    color: #FAFAFA;
+    font-size: 14px;
+    font-weight: 700;
+    letter-spacing: 0.4px;
+}
+
+QLabel#SectionLabel {
+    color: #A1A1AA;
+    font-size: 10px;
+    font-weight: 700;
+}
+
+QLabel#MutedText, QLabel#SourceText {
+    color: #A1A1AA;
+}
+
+QComboBox {
+    min-height: 34px;
+    padding: 0 12px;
+    color: #E4E4E7;
+    background: #27272A;
+    border: 1px solid #3F3F46;
+    border-radius: 10px;
+    font-weight: 600;
+}
+QComboBox:hover {
+    border-color: #52525B;
+}
+QComboBox::drop-down {
+    width: 26px;
+    border: 0;
+}
+QComboBox QAbstractItemView {
+    color: #F4F4F5;
+    background: #27272A;
+    selection-background-color: #3F3F46;
+    border: 1px solid #52525B;
+    outline: 0;
+    padding: 4px;
+}
+
+QPushButton {
+    min-height: 32px;
+    padding: 0 12px;
+    color: #D4D4D8;
+    background: #27272A;
+    border: 1px solid #3F3F46;
+    border-radius: 9px;
+    font-weight: 600;
+}
+QPushButton:hover {
+    color: #FFFFFF;
+    background: #3F3F46;
+    border-color: #52525B;
+}
+QPushButton:pressed {
+    background: #18181B;
+}
+QPushButton:checked {
+    color: #DBEAFE;
+    background: #1E3A5F;
+    border-color: #3B82F6;
+}
+QPushButton#PrimaryButton {
+    color: #FFFFFF;
+    background: #2563EB;
+    border-color: #3B82F6;
+}
+QPushButton#PrimaryButton:hover {
+    background: #3B82F6;
+}
+QPushButton#QuietButton {
+    min-height: 28px;
+    padding: 0 8px;
+    background: transparent;
+    border-color: transparent;
+}
+QPushButton#QuietButton:hover {
+    background: #3F3F46;
+}
+QPushButton#IconButton {
+    min-width: 28px;
+    max-width: 34px;
+    min-height: 28px;
+    max-height: 30px;
+    padding: 0;
+    font-size: 14px;
+}
+
+QSlider::groove:horizontal {
+    height: 4px;
+    background: #52525B;
+    border-radius: 2px;
+}
+QSlider::sub-page:horizontal {
+    background: #60A5FA;
+    border-radius: 2px;
+}
+QSlider::handle:horizontal {
+    width: 12px;
+    margin: -5px 0;
+    background: #E4E4E7;
+    border: 1px solid #A1A1AA;
+    border-radius: 6px;
+}
+
+QTextBrowser, QLineEdit {
+    color: #F4F4F5;
+    background: transparent;
+    border: 0;
+    selection-background-color: #2563EB;
+}
+QTextBrowser#SourceText {
+    color: #A1A1AA;
+    font-size: 12px;
+}
+QTextBrowser#TranslationText {
+    color: #E0F2FE;
+}
+
+QTableWidget {
+    color: #E4E4E7;
+    background: #18181B;
+    alternate-background-color: #202024;
+    gridline-color: #3F3F46;
+    border: 1px solid #3F3F46;
+    border-radius: 8px;
+}
+QHeaderView::section {
+    color: #A1A1AA;
+    background: #27272A;
+    border: 0;
+    padding: 8px;
+    font-weight: 700;
+}
+"""
+
+CARD_STYLESHEET = """
+QFrame#GlassCard {
+    background-color: rgba(24, 24, 27, %d);
+    border: 1px solid #3F3F46;
+    border-radius: 12px;
+}
+"""
