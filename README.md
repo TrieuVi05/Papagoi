@@ -39,11 +39,11 @@ Vùng OCR ở phiên bản hiện tại được chọn trên màn hình chính.
 
 ## Sử dụng
 
-1. Chọn ngôn ngữ nguồn và đích.
-2. Với dịch màn hình, bấm **Chọn vùng phụ đề**, kéo chọn vùng cần đọc, sau đó bấm **Start**.
-3. Với dịch giọng nói, chọn chế độ giọng nói, xác nhận model Whisper local đã sẵn sàng, rồi bấm **Start**.
-4. Chọn văn bản trong nội dung overlay, mở menu chuột phải và chọn lưu từ; xem lại trong **Sổ từ vựng**.
-5. Bấm **Stop** trước khi đổi tác vụ hoặc đóng ứng dụng.
+1. Chọn ngôn ngữ nguồn/đích; nút **⇄** đổi nhanh hai ngôn ngữ.
+2. Với dịch màn hình, chọn **Dịch chữ**, bấm **Chọn vùng quét**, kéo chọn vùng phụ đề rồi bấm **Start**.
+3. Với dịch giọng nói, chọn **Giọng nói**, xác nhận model Whisper local đã sẵn sàng rồi bấm **Start**.
+4. Kéo overlay từ phần nền/thanh nhãn; giữ **Alt** rồi kéo trên vùng chữ để di chuyển mà không làm mất thao tác bôi chọn. Rê chuột lên card để hiện thanh công cụ ẩn: ghim nổi, độ mờ nền, ẩn/hiện văn bản nguồn, đổi cỡ chữ, tăng tương phản và ẩn overlay.
+5. Chọn từ trong văn bản nguồn, nhấp chuột phải để lưu; xem lại trong **Sổ từ**. Bấm **Stop** trước khi đổi tác vụ hoặc thoát.
 
 Cấu hình và database được lưu trong `%LOCALAPPDATA%\Papagoi\`. Không đưa database cá nhân hoặc model có giấy phép không phù hợp lên Git.
 
