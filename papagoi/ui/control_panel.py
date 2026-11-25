@@ -7,7 +7,6 @@ import numpy as np
 from PyQt6.QtCore import QEvent, QThread, QTimer, Qt, pyqtSignal
 from PyQt6.QtGui import QCloseEvent
 from PyQt6.QtWidgets import (
-    QButtonGroup,
     QComboBox,
     QDialog,
     QFrame,
@@ -86,66 +85,6 @@ class ScreenWorker(QThread):
             self.error_occurred.emit(str(exc))
 
 
-class VoiceWorker(QThread):
-    transcript_ready = pyqtSignal(str)
-    error_occurred = pyqtSignal(str)
-
-    def __init__(
-        self,
-        model_path: str,
-        compute_type: str,
-        source_language: str,
-        parent=None,
-    ):
-        super().__init__(parent)
-        self.model_path = model_path
-        self.compute_type = compute_type
-        self.source_language = source_language
-        self._stop_event = threading.Event()
-
-    def stop(self) -> None:
-        self._stop_event.set()
-
-    def run(self) -> None:
-        try:
-            import sounddevice as sd
-
-            from papagoi.core.voice_stt import OfflineSpeechRecognizer
-
-            recognizer = OfflineSpeechRecognizer(
-                self.model_path, compute_type=self.compute_type
-            )
-            device_info = sd.query_devices(kind="input")
-            source_rate = int(device_info["default_samplerate"])
-            while not self._stop_event.is_set():
-                audio = sd.rec(
-                    int(source_rate * 4),
-                    samplerate=source_rate,
-                    channels=1,
-                    dtype="float32",
-                )
-                sd.wait()
-                if self._stop_event.is_set():
-                    break
-                samples = audio.reshape(-1)
-                if source_rate != 16000:
-                    target_length = round(len(samples) * 16000 / source_rate)
-                    samples = np.interp(
-                        np.linspace(0, len(samples) - 1, target_length),
-                        np.arange(len(samples)),
-                        samples,
-                    ).astype(np.float32)
-                transcript = recognizer.transcribe(
-                    samples, self.source_language
-                )
-                if transcript:
-                    self.transcript_ready.emit(transcript)
-        except Exception as exc:
-            self.error_occurred.emit(
-                f"Lỗi microphone/STT: {exc}. Kiểm tra thiết bị thu âm và model local."
-            )
-
-
 class ControlPanel(QMainWindow):
     def __init__(self):
         super().__init__()
@@ -170,6 +109,7 @@ class ControlPanel(QMainWindow):
             | Qt.WindowType.WindowStaysOnTopHint
         )
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
+        self.setAttribute(Qt.WidgetAttribute.WA_AlwaysShowToolTips, True)
         self.setFixedWidth(510)
         self._build_ui()
         self._load_config_to_ui()
@@ -234,27 +174,6 @@ class ControlPanel(QMainWindow):
         language_row.addWidget(self.target_combo, 1)
         root.addLayout(language_row)
 
-        mode_row = QHBoxLayout()
-        mode_row.setSpacing(7)
-        self.mode_group = QButtonGroup(self)
-        self.mode_group.setExclusive(True)
-        self.screen_mode_button = QPushButton("▣  Dịch chữ")
-        self.screen_mode_button.setCheckable(True)
-        self.screen_mode_button.setObjectName("ModeButton")
-        self.screen_mode_button.clicked.connect(
-            lambda: self._set_mode("screen")
-        )
-        self.voice_mode_button = QPushButton("◖  Giọng nói")
-        self.voice_mode_button.setCheckable(True)
-        self.voice_mode_button.setObjectName("ModeButton")
-        self.voice_mode_button.clicked.connect(lambda: self._set_mode("voice"))
-        self.mode_group.addButton(self.screen_mode_button)
-        self.mode_group.addButton(self.voice_mode_button)
-        mode_row.addWidget(self.screen_mode_button)
-        mode_row.addWidget(self.voice_mode_button)
-        mode_row.addStretch(1)
-        root.addLayout(mode_row)
-
         actions = QHBoxLayout()
         actions.setSpacing(7)
         self.pick_roi_button = QPushButton("⌖  Chọn vùng quét")
@@ -301,7 +220,6 @@ class ControlPanel(QMainWindow):
     def _load_config_to_ui(self) -> None:
         self._set_combo_data(self.source_combo, self.config["source_language"])
         self._set_combo_data(self.target_combo, self.config["target_language"])
-        self._set_mode(str(self.config.get("mode", "screen")), persist=False)
         roi = self.config.get("roi")
         if isinstance(roi, dict):
             self._pending_roi = {key: int(value) for key, value in roi.items()}
@@ -314,19 +232,6 @@ class ControlPanel(QMainWindow):
         index = combo.findData(value)
         if index >= 0:
             combo.setCurrentIndex(index)
-
-    def _mode_code(self) -> str:
-        return "voice" if self.voice_mode_button.isChecked() else "screen"
-
-    def _set_mode(self, mode: str, persist: bool = True) -> None:
-        voice_mode = mode == "voice"
-        self.voice_mode_button.setChecked(voice_mode)
-        self.screen_mode_button.setChecked(not voice_mode)
-        self.pick_roi_button.setVisible(not voice_mode)
-        self.pick_roi_button.setEnabled(not voice_mode and not self._is_worker_running())
-        if persist:
-            self.config["mode"] = "voice" if voice_mode else "screen"
-            self._persist_config()
 
     def swap_languages(self) -> None:
         source_index = self.source_combo.currentIndex()
@@ -371,18 +276,14 @@ class ControlPanel(QMainWindow):
         if self._is_worker_running():
             return
         self._persist_config()
-        if self._mode_code() == "screen":
-            if self._pending_roi is None:
-                QMessageBox.information(
-                    self, "Chưa chọn vùng", "Hãy chọn vùng quét trước."
-                )
-                return
-            self.status_label.setText("Đang khởi tạo OCR…")
-            self._set_running(True)
-            self._start_screen_worker()
+        if self._pending_roi is None:
+            QMessageBox.information(
+                self, "Chưa chọn vùng", "Hãy chọn vùng quét trước."
+            )
             return
-
-        self._start_voice_worker()
+        self.status_label.setText("Đang khởi tạo OCR…")
+        self._set_running(True)
+        self._start_screen_worker()
 
     def _start_screen_worker(self) -> None:
         if self._pending_roi is None:
@@ -401,41 +302,15 @@ class ControlPanel(QMainWindow):
         )
         self.worker.start()
 
-    def _start_voice_worker(self) -> None:
-        self.worker = VoiceWorker(
-            str(self.config["whisper_model_path"]),
-            str(self.config["whisper_compute_type"]),
-            str(self.source_combo.currentData()),
-            self,
-        )
-        self._connect_worker(self.worker)
-        self.worker.transcript_ready.connect(self._translate_voice_text)
-        self.status_label.setText("Đang nạp model giọng nói…")
-        self._set_running(True)
-        self.worker.start()
-
-    def _connect_worker(self, worker: QThread) -> None:
+    def _connect_worker(self, worker: ScreenWorker) -> None:
         worker.error_occurred.connect(self._worker_error)
         worker.finished.connect(self._worker_finished)
-        if isinstance(worker, ScreenWorker):
-            worker.result_ready.connect(self.overlay.set_translation)
-
-    def _translate_voice_text(self, text: str) -> None:
-        try:
-            translated = self.translator.translate(
-                text,
-                str(self.source_combo.currentData()),
-                str(self.target_combo.currentData()),
-            )
-        except RuntimeError as exc:
-            self._worker_error(str(exc))
-            return
-        self.overlay.set_translation(text, translated)
+        worker.result_ready.connect(self.overlay.set_translation)
 
     def stop(self) -> None:
         if self.worker is not None and self.worker.isRunning():
             self.status_label.setText("Đang dừng…")
-            if isinstance(self.worker, (ScreenWorker, VoiceWorker)):
+            if isinstance(self.worker, ScreenWorker):
                 self.worker.stop()
             else:
                 self.worker.requestInterruption()
@@ -465,11 +340,7 @@ class ControlPanel(QMainWindow):
     def _set_running(self, running: bool) -> None:
         self.start_button.setEnabled(not running)
         self.stop_button.setEnabled(running)
-        self.pick_roi_button.setEnabled(
-            not running and self._mode_code() == "screen"
-        )
-        self.screen_mode_button.setEnabled(not running)
-        self.voice_mode_button.setEnabled(not running)
+        self.pick_roi_button.setEnabled(not running)
         if running:
             self._pulse_on = False
             self.pulse_timer.start()
@@ -519,6 +390,9 @@ class ControlPanel(QMainWindow):
         except RuntimeError as exc:
             QMessageBox.critical(self, "Không lưu được từ", str(exc))
             return
+        self.overlay.show_saved_feedback()
+        if self.vocabulary_window.isVisible():
+            self.vocabulary_window.refresh()
         self.status_label.setText(f"Đã lưu “{selected}” vào sổ từ vựng")
 
     def _save_overlay_preferences(self, updates: dict) -> None:
@@ -526,11 +400,12 @@ class ControlPanel(QMainWindow):
         self._persist_config()
 
     def _persist_config(self) -> None:
+        for legacy_key in ("mode", "whisper_model_path", "whisper_compute_type"):
+            self.config.pop(legacy_key, None)
         self.config.update(
             {
                 "source_language": self.source_combo.currentData(),
                 "target_language": self.target_combo.currentData(),
-                "mode": self._mode_code(),
                 "roi": self._pending_roi,
             }
         )
