@@ -165,3 +165,15 @@ class Database:
                     raise RuntimeError("Không tìm thấy mục từ vựng cần cập nhật.")
         except sqlite3.Error as exc:
             raise RuntimeError(f"Không cập nhật được trạng thái từ vựng: {exc}") from exc
+
+    def delete_vocabulary(self, vocabulary_id: int) -> None:
+        try:
+            with self._connect() as connection:
+                cursor = connection.execute(
+                    "DELETE FROM vocabulary WHERE id=?",
+                    (vocabulary_id,),
+                )
+                if cursor.rowcount == 0:
+                    raise RuntimeError("Không tìm thấy mục từ vựng cần xóa.")
+        except sqlite3.Error as exc:
+            raise RuntimeError(f"Không xóa được từ vựng: {exc}") from exc
