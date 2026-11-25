@@ -18,3 +18,6 @@ def test_cache_and_vocabulary_round_trip(tmp_path: Path) -> None:
 
     database.set_vocabulary_learned(entry_id, True)
     assert database.search_vocabulary()[0]["learned"] == 1
+
+    database.delete_vocabulary(entry_id)
+    assert database.search_vocabulary() == []
