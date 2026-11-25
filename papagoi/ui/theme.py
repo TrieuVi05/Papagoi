@@ -11,6 +11,19 @@ QMainWindow, QDialog {
     background: transparent;
 }
 
+QToolTip {
+    color: #FAFAFA;
+    background-color: #18181B;
+    border: 1px solid #52525B;
+    border-radius: 6px;
+    padding: 5px 8px;
+    font-size: 12px;
+}
+
+QWidget#VocabWindow {
+    background-color: #18181B;
+}
+
 QFrame#GlassCard {
     background-color: rgba(24, 24, 27, 224);
     border: 1px solid #3F3F46;
@@ -99,12 +112,29 @@ QPushButton#QuietButton:hover {
     background: #3F3F46;
 }
 QPushButton#IconButton {
-    min-width: 28px;
-    max-width: 34px;
+    min-width: 30px;
     min-height: 28px;
     max-height: 30px;
-    padding: 0;
-    font-size: 14px;
+    padding: 0 8px;
+    font-size: 13px;
+}
+QPushButton#OverlaySaveButton {
+    min-height: 26px;
+    padding: 0 10px;
+    color: #EFF6FF;
+    background: #2563EB;
+    border: 1px solid #3B82F6;
+    border-radius: 7px;
+    font-size: 12px;
+    font-weight: 600;
+}
+QPushButton#OverlaySaveButton:hover {
+    background: #3B82F6;
+}
+QPushButton#OverlaySaveButton:disabled {
+    color: #71717A;
+    background: #27272A;
+    border-color: #3F3F46;
 }
 
 QSlider::groove:horizontal {
@@ -124,18 +154,30 @@ QSlider::handle:horizontal {
     border-radius: 6px;
 }
 
-QTextBrowser, QLineEdit {
+QTextBrowser {
     color: #F4F4F5;
     background: transparent;
     border: 0;
     selection-background-color: #2563EB;
 }
+QLineEdit {
+    min-height: 34px;
+    padding: 0 12px;
+    color: #F4F4F5;
+    background: #27272A;
+    border: 1px solid #3F3F46;
+    border-radius: 9px;
+    selection-background-color: #2563EB;
+}
+QLineEdit:focus {
+    border-color: #3B82F6;
+}
 QTextBrowser#SourceText {
-    color: #A1A1AA;
+    color: #D4D4D8;
     font-size: 12px;
 }
 QTextBrowser#TranslationText {
-    color: #E0F2FE;
+    color: #F0F9FF;
 }
 
 QTableWidget {
