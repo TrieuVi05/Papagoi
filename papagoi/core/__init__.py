@@ -1,1 +1,1 @@
-"""Offline OCR, speech recognition and translation."""
+"""Offline OCR and translation."""
