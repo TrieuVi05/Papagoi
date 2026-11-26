@@ -3,6 +3,33 @@ from __future__ import annotations
 from papagoi.storage.db import Database
 
 
+def _ensure_offline_stanza() -> None:
+    """Prevent argostranslate's Stanza sentencizer from fetching resources over HTTPS."""
+    try:
+        import stanza
+        from argostranslate import sbd, settings
+    except ImportError:
+        return
+
+    if getattr(sbd.StanzaSentencizer, "_papagoi_offline_patched", False):
+        return
+
+    def _offline_lazy_pipeline(self):
+        if self.stanza_pipeline is None:
+            self.stanza_pipeline = stanza.Pipeline(
+                lang=self.stanza_lang_code,
+                dir=str(self.pkg.package_path / "stanza"),
+                processors="tokenize",
+                use_gpu=settings.device == "cuda",
+                logging_level="WARNING",
+                download_method=None,
+            )
+        return self.stanza_pipeline
+
+    sbd.StanzaSentencizer.lazy_pipeline = _offline_lazy_pipeline
+    sbd.StanzaSentencizer._papagoi_offline_patched = True
+
+
 class OfflineTranslator:
     def __init__(self, database: Database):
         self.database = database
@@ -26,6 +53,8 @@ class OfflineTranslator:
             raise RuntimeError(
                 "Chưa cài argostranslate. Cài dependencies trước khi chạy Papagoi."
             ) from exc
+
+        _ensure_offline_stanza()
 
         languages = argostranslate.translate.get_installed_languages()
         source = next((lang for lang in languages if lang.code == source_language), None)
