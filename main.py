@@ -25,6 +25,8 @@ def main() -> int:
         return 1
 
     window.show()
+    window.raise_()
+    window.activateWindow()
     return app.exec()
 
 

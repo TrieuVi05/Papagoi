@@ -104,7 +104,7 @@ class ControlPanel(QMainWindow):
 
         self.setWindowTitle("Papagoi")
         self.setWindowFlags(
-            Qt.WindowType.Tool
+            Qt.WindowType.Window
             | Qt.WindowType.FramelessWindowHint
             | Qt.WindowType.WindowStaysOnTopHint
         )
