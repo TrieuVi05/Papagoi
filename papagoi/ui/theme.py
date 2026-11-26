@@ -119,22 +119,25 @@ QPushButton#IconButton {
     font-size: 13px;
 }
 QPushButton#OverlaySaveButton {
-    min-height: 26px;
+    min-height: 24px;
+    max-height: 26px;
     padding: 0 10px;
-    color: #EFF6FF;
-    background: #2563EB;
-    border: 1px solid #3B82F6;
+    color: #DBEAFE;
+    background: rgba(37, 99, 235, 190);
+    border: 1px solid rgba(96, 165, 250, 140);
     border-radius: 7px;
-    font-size: 12px;
+    font-size: 11px;
     font-weight: 600;
 }
 QPushButton#OverlaySaveButton:hover {
-    background: #3B82F6;
+    color: #FFFFFF;
+    background: #2563EB;
+    border-color: #60A5FA;
 }
 QPushButton#OverlaySaveButton:disabled {
     color: #71717A;
-    background: #27272A;
-    border-color: #3F3F46;
+    background: rgba(39, 39, 42, 160);
+    border-color: rgba(63, 63, 70, 160);
 }
 
 QSlider::groove:horizontal {
@@ -199,8 +202,8 @@ QHeaderView::section {
 
 CARD_STYLESHEET = """
 QFrame#GlassCard {
-    background-color: rgba(24, 24, 27, %d);
-    border: 1px solid #3F3F46;
-    border-radius: 12px;
+    background-color: rgba(18, 18, 22, %d);
+    border: 1px solid rgba(255, 255, 255, 28);
+    border-radius: 14px;
 }
 """
