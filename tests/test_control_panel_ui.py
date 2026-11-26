@@ -2,6 +2,7 @@ import os
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
+from PyQt6.QtCore import Qt
 from PyQt6.QtWidgets import QApplication
 
 from papagoi.ui import control_panel as control_panel_module
@@ -20,6 +21,7 @@ def test_compact_panel_swaps_languages_without_voice_mode(tmp_path, monkeypatch)
     app.processEvents()
 
     assert panel.width() == 510
+    assert (panel.windowFlags() & Qt.WindowType.WindowType_Mask) == Qt.WindowType.Window
     assert not hasattr(panel, "voice_mode_button")
     assert not hasattr(panel, "screen_mode_button")
     assert not panel.pick_roi_button.isHidden()
