@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import math
+
 from PyQt6.QtCore import QEvent, QRect, Qt, QTimer, pyqtSignal
 from PyQt6.QtGui import QColor, QGuiApplication, QPainter, QPen
 from PyQt6.QtWidgets import (
@@ -7,7 +9,6 @@ from PyQt6.QtWidgets import (
     QFrame,
     QGraphicsDropShadowEffect,
     QHBoxLayout,
-    QLabel,
     QPushButton,
     QSizeGrip,
     QSlider,
@@ -127,14 +128,16 @@ class TranslationOverlay(QWidget):
         )
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
         self.setAttribute(Qt.WidgetAttribute.WA_AlwaysShowToolTips, True)
-        self.setMinimumSize(380, 180)
-        self.resize(500, 260)
+        self.setMinimumSize(320, 68)
+        self.resize(540, 120)
         self._background_opacity = float(config.get("overlay_opacity", 0.88))
         self._font_size = int(config.get("overlay_font_size", 18))
         self._pinned = bool(config.get("overlay_pinned", True))
         self._show_source = bool(config.get("overlay_show_source", True))
         self._text_shadow = bool(config.get("overlay_text_shadow", False))
         self._drag_position = None
+        self._auto_resizing = False
+        self._last_width = self.width()
         screen = QGuiApplication.primaryScreen()
         if screen is not None:
             area = screen.availableGeometry()
@@ -151,20 +154,15 @@ class TranslationOverlay(QWidget):
         self.top_bar.setAttribute(Qt.WidgetAttribute.WA_AlwaysShowToolTips, True)
         toolbar = QVBoxLayout(self.top_bar)
         toolbar.setContentsMargins(0, 0, 0, 4)
-        toolbar.setSpacing(6)
+        toolbar.setSpacing(4)
 
-        toolbar_header = QFrame()
-        toolbar_header.setObjectName("OverlayToolbarHeader")
-        header_layout = QVBoxLayout(toolbar_header)
-        header_layout.setContentsMargins(0, 0, 0, 0)
-        header_layout.setSpacing(6)
         self.pin_button = self._icon_button("⌖", "Luôn nổi trên các cửa sổ khác", checkable=True)
         self.pin_button.setChecked(self._pinned)
         self.pin_button.toggled.connect(self._set_pinned)
         self.opacity_slider = QSlider(Qt.Orientation.Horizontal)
         self.opacity_slider.setAttribute(Qt.WidgetAttribute.WA_AlwaysShowToolTips, True)
         self.opacity_slider.setRange(50, 100)
-        self.opacity_slider.setFixedWidth(78)
+        self.opacity_slider.setFixedWidth(74)
         self.opacity_slider.setValue(round(self._background_opacity * 100))
         self.opacity_slider.setToolTip("Độ đậm nền overlay")
         self.opacity_slider.valueChanged.connect(self._set_opacity)
@@ -194,23 +192,22 @@ class TranslationOverlay(QWidget):
         control_row.addWidget(self.larger_button)
         control_row.addWidget(self.shadow_button)
         control_row.addWidget(self.close_button)
-        header_layout.addLayout(control_row)
-        toolbar.addWidget(toolbar_header)
+        toolbar.addLayout(control_row)
         self.top_bar.hide()
 
-        self.source_label = QLabel("VĂN BẢN NGUỒN")
-        self.source_label.setObjectName("SectionLabel")
         self.source_view = QTextBrowser()
         self.source_view.setObjectName("SourceText")
         self.source_view.setAttribute(Qt.WidgetAttribute.WA_AlwaysShowToolTips, True)
         self.source_view.setReadOnly(True)
-        self.source_view.setMaximumHeight(92)
+        self.source_view.setFrameShape(QFrame.Shape.NoFrame)
+        self.source_view.document().setDocumentMargin(2)
         self.source_view.setVerticalScrollBarPolicy(
-            Qt.ScrollBarPolicy.ScrollBarAsNeeded
+            Qt.ScrollBarPolicy.ScrollBarAlwaysOff
         )
-        self.source_view.setPlaceholderText(
-            "Bôi đen từ/cụm từ rồi bấm “+ Lưu từ” hoặc nhấp chuột phải"
+        self.source_view.setHorizontalScrollBarPolicy(
+            Qt.ScrollBarPolicy.ScrollBarAlwaysOff
         )
+        self.source_view.setPlaceholderText("Văn bản nguồn (bôi đen để lưu từ riêng)")
         self.source_view.setToolTip(
             "Bôi đen từ để lưu riêng; giữ Alt rồi kéo để di chuyển overlay"
         )
@@ -220,56 +217,61 @@ class TranslationOverlay(QWidget):
         self.source_view.customContextMenuRequested.connect(
             lambda position: self._show_text_menu(self.source_view, position)
         )
-        self.translation_label = QLabel("BẢN DỊCH")
-        self.translation_label.setObjectName("SectionLabel")
+
+        self.divider = QFrame(self.card)
+        self.divider.setFixedHeight(1)
+        self.divider.setStyleSheet("QFrame { background: rgba(255, 255, 255, 22); border: 0; }")
+
         self.translation_view = QTextBrowser(self.card)
         self.translation_view.setObjectName("TranslationText")
         self.translation_view.setAttribute(Qt.WidgetAttribute.WA_AlwaysShowToolTips, True)
         self.translation_view.setReadOnly(True)
+        self.translation_view.setFrameShape(QFrame.Shape.NoFrame)
+        self.translation_view.document().setDocumentMargin(2)
+        self.translation_view.setVerticalScrollBarPolicy(
+            Qt.ScrollBarPolicy.ScrollBarAlwaysOff
+        )
+        self.translation_view.setHorizontalScrollBarPolicy(
+            Qt.ScrollBarPolicy.ScrollBarAlwaysOff
+        )
         self.translation_view.setToolTip(
             "Giữ Alt rồi kéo để di chuyển overlay"
         )
-        self.translation_view.setFrameShape(QFrame.Shape.NoFrame)
         self._shadow_effect = QGraphicsDropShadowEffect(self.translation_view)
-        self._shadow_effect.setBlurRadius(7)
+        self._shadow_effect.setBlurRadius(8)
         self._shadow_effect.setOffset(0, 1)
-        self._shadow_effect.setColor(QColor(0, 0, 0, 220))
+        self._shadow_effect.setColor(QColor(0, 0, 0, 230))
         self.translation_view.setGraphicsEffect(self._shadow_effect)
         self._apply_text_shadow()
-        self._apply_font_size()
 
-        self.footer_hint = QLabel("Bôi đen từ nguồn để lưu riêng, hoặc bấm Lưu từ")
-        self.footer_hint.setObjectName("MutedText")
-        self.footer_hint.setStyleSheet("QLabel { color: #A1A1AA; font-size: 11px; }")
         self.save_button = QPushButton("+ Lưu từ")
         self.save_button.setObjectName("OverlaySaveButton")
         self.save_button.setAttribute(Qt.WidgetAttribute.WA_AlwaysShowToolTips, True)
         self.save_button.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self.save_button.setToolTip(
-            "Lưu từ/cụm từ đang bôi đen trong văn bản nguồn (hoặc cả câu) vào Sổ từ"
+            "Lưu từ đang bôi đen trong văn bản nguồn (hoặc cả câu) vào Sổ từ"
         )
         self.save_button.setEnabled(False)
         self.save_button.clicked.connect(self._save_current_vocabulary)
         self.size_grip = QSizeGrip(self)
         self.size_grip.setAttribute(Qt.WidgetAttribute.WA_AlwaysShowToolTips, True)
-        self.size_grip.setFixedSize(14, 14)
-        self.size_grip.setToolTip("Kéo góc này để đổi kích thước khung dịch")
+        self.size_grip.setFixedSize(12, 12)
+        self.size_grip.setToolTip("Kéo góc này để chỉnh độ rộng khung dịch")
 
         footer_row = QHBoxLayout()
         footer_row.setContentsMargins(0, 2, 0, 0)
-        footer_row.setSpacing(8)
-        footer_row.addWidget(self.footer_hint, 1)
+        footer_row.setSpacing(6)
+        footer_row.addStretch(1)
         footer_row.addWidget(self.save_button)
         footer_row.addWidget(self.size_grip, 0, Qt.AlignmentFlag.AlignBottom)
 
         self.card_layout = QVBoxLayout(self.card)
-        self.card_layout.setContentsMargins(16, 12, 16, 10)
-        self.card_layout.setSpacing(7)
+        self.card_layout.setContentsMargins(18, 12, 18, 10)
+        self.card_layout.setSpacing(6)
         self.card_layout.addWidget(self.top_bar)
-        self.card_layout.addWidget(self.source_label)
         self.card_layout.addWidget(self.source_view)
-        self.card_layout.addWidget(self.translation_label)
-        self.card_layout.addWidget(self.translation_view, 1)
+        self.card_layout.addWidget(self.divider)
+        self.card_layout.addWidget(self.translation_view)
         self.card_layout.addLayout(footer_row)
 
         outer_layout = QVBoxLayout(self)
@@ -284,15 +286,16 @@ class TranslationOverlay(QWidget):
         self.hide_toolbar_timer = QTimer(self)
         self.hide_toolbar_timer.setSingleShot(True)
         self.hide_toolbar_timer.setInterval(1100)
-        self.hide_toolbar_timer.timeout.connect(self.top_bar.hide)
+        self.hide_toolbar_timer.timeout.connect(self._hide_toolbar)
+
         self.installEventFilter(self)
         self.card.installEventFilter(self)
-        self.source_label.installEventFilter(self)
-        self.translation_label.installEventFilter(self)
-        self.footer_hint.installEventFilter(self)
+        self.divider.installEventFilter(self)
         self.top_bar.installEventFilter(self)
         self.source_view.installEventFilter(self)
         self.translation_view.installEventFilter(self)
+
+        self._apply_font_size()
         self._set_source_visible(self._show_source)
         self._set_pinned(self._pinned)
 
@@ -305,24 +308,34 @@ class TranslationOverlay(QWidget):
         button.setCheckable(checkable)
         return button
 
+    def _show_toolbar(self) -> None:
+        self.hide_toolbar_timer.stop()
+        if self.top_bar.isHidden():
+            self.top_bar.show()
+            self._fit_height_to_content()
+
+    def _hide_toolbar(self) -> None:
+        if not self.top_bar.isHidden():
+            self.top_bar.hide()
+            self._fit_height_to_content()
+
     def enterEvent(self, event) -> None:
         super().enterEvent(event)
-        self.hide_toolbar_timer.stop()
-        self.top_bar.show()
+        self._show_toolbar()
 
     def leaveEvent(self, event) -> None:
         super().leaveEvent(event)
         self.hide_toolbar_timer.start()
 
+    def resizeEvent(self, event) -> None:
+        super().resizeEvent(event)
+        if not self._auto_resizing and self.width() != self._last_width:
+            self._last_width = self.width()
+            QTimer.singleShot(0, self._fit_height_to_content)
+
     def eventFilter(self, watched, event) -> bool:
         if event.type() == QEvent.Type.MouseButtonPress:
-            drag_surface = watched in (
-                self,
-                self.card,
-                self.source_label,
-                self.translation_label,
-                self.footer_hint,
-            )
+            drag_surface = watched in (self, self.card, self.divider)
             text_surface = watched in (self.source_view, self.translation_view)
             alt_drag = (
                 text_surface
@@ -340,11 +353,65 @@ class TranslationOverlay(QWidget):
         elif event.type() == QEvent.Type.MouseButtonRelease:
             self._drag_position = None
         elif event.type() == QEvent.Type.Enter and watched is self.top_bar:
-            self.hide_toolbar_timer.stop()
-            self.top_bar.show()
+            self._show_toolbar()
         elif event.type() == QEvent.Type.Leave and watched is self.top_bar:
             self.hide_toolbar_timer.start()
         return super().eventFilter(watched, event)
+
+    def _fit_height_to_content(self) -> None:
+        if self._auto_resizing:
+            return
+        self._auto_resizing = True
+        try:
+            text_width = max(220, self.width() - 38)
+            spacing = self.card_layout.spacing()
+            margins = self.card_layout.contentsMargins()
+            total_h = margins.top() + margins.bottom()
+            visible_blocks = 0
+
+            if not self.top_bar.isHidden():
+                top_h = max(32, self.top_bar.sizeHint().height())
+                total_h += top_h
+                visible_blocks += 1
+
+            if self._show_source:
+                sdoc = self.source_view.document()
+                sdoc.setTextWidth(text_width)
+                raw_src_h = math.ceil(sdoc.size().height()) + 6
+                src_h = max(24, min(110, raw_src_h))
+                self.source_view.setFixedHeight(src_h)
+                self.source_view.setVerticalScrollBarPolicy(
+                    Qt.ScrollBarPolicy.ScrollBarAsNeeded
+                    if raw_src_h > 110
+                    else Qt.ScrollBarPolicy.ScrollBarAlwaysOff
+                )
+                total_h += src_h + 1
+                visible_blocks += 2
+
+            tdoc = self.translation_view.document()
+            tdoc.setTextWidth(text_width)
+            raw_trans_h = math.ceil(tdoc.size().height()) + 8
+            trans_h = max(32, min(280, raw_trans_h))
+            self.translation_view.setFixedHeight(trans_h)
+            self.translation_view.setVerticalScrollBarPolicy(
+                Qt.ScrollBarPolicy.ScrollBarAsNeeded
+                if raw_trans_h > 280
+                else Qt.ScrollBarPolicy.ScrollBarAlwaysOff
+            )
+            total_h += trans_h
+            visible_blocks += 1
+
+            footer_h = max(26, self.save_button.sizeHint().height()) + 2
+            total_h += footer_h
+            visible_blocks += 1
+
+            if visible_blocks > 1:
+                total_h += spacing * (visible_blocks - 1)
+
+            self.resize(self.width(), max(68, total_h))
+            self._last_width = self.width()
+        finally:
+            self._auto_resizing = False
 
     def set_translation(self, source: str, translated: str) -> None:
         self._source_text = source
@@ -353,6 +420,7 @@ class TranslationOverlay(QWidget):
         if self.translation_view.toPlainText() != translated:
             self.translation_view.setPlainText(translated)
         self.save_button.setEnabled(bool(source.strip()))
+        self._fit_height_to_content()
         self.show()
         self.raise_()
 
@@ -400,8 +468,9 @@ class TranslationOverlay(QWidget):
         self.preferences_changed.emit({"overlay_show_source": visible})
 
     def _set_source_visible(self, visible: bool) -> None:
-        self.source_label.setVisible(visible)
         self.source_view.setVisible(visible)
+        self.divider.setVisible(visible)
+        self._fit_height_to_content()
 
     def _change_font_size(self, delta: int) -> None:
         self._font_size = max(12, min(32, self._font_size + delta))
@@ -414,9 +483,8 @@ class TranslationOverlay(QWidget):
         self.translation_view.setFont(font)
         self.translation_view.document().setDefaultFont(font)
         self.translation_view.setStyleSheet(
-            f"QTextBrowser {{ color: #F0F9FF; background: rgba(255, 255, 255, 8); "
-            f"border: 1px solid rgba(255, 255, 255, 16); border-radius: 8px; "
-            f"padding: 6px 8px; font-size: {self._font_size}pt; }}"
+            f"QTextBrowser {{ color: #F8FAFC; background: transparent; border: 0; "
+            f"font-size: {self._font_size}pt; font-weight: 500; }}"
         )
 
         source_size = max(10, self._font_size - 4)
@@ -425,12 +493,12 @@ class TranslationOverlay(QWidget):
         self.source_view.setFont(source_font)
         self.source_view.document().setDefaultFont(source_font)
         self.source_view.setStyleSheet(
-            f"QTextBrowser {{ color: #E4E4E7; background: rgba(255, 255, 255, 10); "
-            f"border: 1px solid rgba(255, 255, 255, 18); border-radius: 8px; "
-            f"padding: 5px 8px; font-size: {source_size}pt; }}"
+            f"QTextBrowser {{ color: #A1A1AA; background: transparent; border: 0; "
+            f"font-size: {source_size}pt; }}"
         )
         self.smaller_button.setToolTip(f"Giảm cỡ chữ (hiện tại: {self._font_size}pt)")
         self.larger_button.setToolTip(f"Tăng cỡ chữ (hiện tại: {self._font_size}pt)")
+        self._fit_height_to_content()
 
     def _toggle_shadow(self, enabled: bool) -> None:
         self._text_shadow = enabled
