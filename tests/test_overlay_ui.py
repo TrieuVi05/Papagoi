@@ -55,6 +55,26 @@ def test_overlay_controls_update_visibility_style_and_preferences() -> None:
     app.processEvents()
 
 
+def test_overlay_auto_fits_height_to_text_content() -> None:
+    app = QApplication.instance() or QApplication([])
+    overlay = SelectionOverlay({"overlay_show_source": False, "overlay_font_size": 16})
+    overlay.set_translation("short", "Một dòng ngắn.")
+    short_height = overlay.height()
+
+    long_text = "\n".join(f"Dòng dịch thử nghiệm thứ {i} với nội dung dài hơn." for i in range(6))
+    overlay.set_translation("long source", long_text)
+    tall_height = overlay.height()
+
+    assert tall_height > short_height
+
+    overlay.set_translation("short", "Ngắn lại.")
+    shrunk_height = overlay.height()
+    assert shrunk_height < tall_height
+
+    overlay.close()
+    app.processEvents()
+
+
 def test_overlay_save_button_saves_selection_or_full_source() -> None:
     app = QApplication.instance() or QApplication([])
     overlay = SelectionOverlay()
